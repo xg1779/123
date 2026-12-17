@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>人體骨架即時辨識 Demo</title>
+<style>
+:root{--pink:#d96d9b;--pale:#fff1f7;--ink:#342b33;--muted:#887b85;--line:#f0e3ea}
+*{box-sizing:border-box}body{margin:0;background:#fff9fc;color:var(--ink);font-family:system-ui,"Noto Sans TC",sans-serif}
+header{padding:25px max(22px,calc((100% - 1180px)/2));background:white;border-bottom:1px solid var(--line)}
+.kicker{color:var(--pink);font-size:11px;letter-spacing:3px;font-weight:800}h1{font-size:clamp(24px,4vw,36px);margin:8px 0}.sub{color:var(--muted);font-size:13px}
+main{max-width:1180px;margin:24px auto;padding:0 18px;display:grid;grid-template-columns:1.3fr .8fr;gap:18px}
+.card{background:white;border:1px solid var(--line);border-radius:18px;overflow:hidden;box-shadow:0 10px 30px #75445c0b}
+.cardhead{padding:16px 18px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}.cardhead b{font-size:15px}.small{font-size:11px;color:var(--muted)}
+.stage{position:relative;background:#211b22;aspect-ratio:4/3;overflow:hidden}.stage video,.stage canvas{position:absolute;width:100%;height:100%;object-fit:cover}.stage canvas{pointer-events:none}.placeholder{position:absolute;inset:0;display:grid;place-content:center;text-align:center;color:#f7dce8;padding:20px;line-height:1.8}.placeholder strong{font-size:17px}.placeholder span{font-size:12px;color:#e5c9d7;margin-top:8px}.stage.live .placeholder{display:none}
+.controls{display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding:14px 16px}.btn{border:0;border-radius:10px;padding:11px 16px;font-weight:700;cursor:pointer}.primary{background:var(--pink);color:white}.secondary{background:var(--pale);color:#a34e76}.btn:disabled{opacity:.45;cursor:not-allowed}.status{margin-left:auto;color:var(--muted);font-size:12px}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#c5b8c0;margin-right:6px}.dot.on{background:#4da487}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;padding:0 16px 16px}.stat{background:#fff8fb;border:1px solid var(--line);padding:11px;border-radius:12px}.stat small{color:var(--muted);font-size:10px}.stat strong{display:block;font-size:20px;margin-top:4px}
+.right{display:flex;flex-direction:column;gap:18px}.legend{padding:12px 16px;color:var(--muted);font-size:11px;display:flex;gap:14px;flex-wrap:wrap}.key:before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--pink);margin-right:5px}.key.low:before{background:#aab0b8}
+.tablewrap{max-height:470px;overflow:auto}table{border-collapse:collapse;width:100%;font-size:12px}th{position:sticky;top:0;background:#fff8fb;text-align:left;color:#8d7884}td,th{padding:10px 13px;border-bottom:1px solid #f3edf1}td:first-child{color:#b45a82;font-weight:800}.pill{border-radius:30px;padding:4px 7px;background:#eaf6f1;color:#43856f;font-size:10px}.pill.low{background:#f0f1f3;color:#7c858e}
+.guide{padding:14px 18px;font-size:12px;line-height:2;color:#766a74}.note{padding:12px 16px;border-top:1px solid var(--line);font-size:10px;line-height:1.7;color:var(--muted)}
+footer{text-align:center;color:#aa9ca5;font-size:10px;padding:0 15px 24px}
+@media(max-width:820px){main{grid-template-columns:1fr}.tablewrap{max-height:360px}}@media(max-width:480px){main{padding:0 10px;margin-top:14px}.stats{gap:6px;padding:0 11px 12px}.stat{padding:9px}.stat strong{font-size:17px}.status{width:100%;margin:0}}
+</style>
+</head>
+<body>
+<header><div class="kicker">POSE DETECTION · DEMO</div><h1>人體骨架即時辨識系統</h1><div class="sub">使用 MediaPipe Pose 即時偵測人體，顯示 COCO 標準 17 個關節點、編號、名稱與信心值。</div></header>
+<main>
+<section class="card">
+ <div class="cardhead"><b>即時相機畫面</b><span class="small">建議全身入鏡</span></div>
+ <div class="stage" id="stage"><video id="video" playsinline muted></video><canvas id="canvas"></canvas><div class="placeholder"><strong>✦ 準備開始辨識</strong><span>按下「啟動相機」並允許相機權限<br>請在光線充足處面向鏡頭</span></div></div>
+ <div class="controls"><button class="btn primary" id="start">啟動相機</button><button class="btn secondary" id="stop" disabled>停止相機</button><span class="status"><i class="dot" id="dot"></i><span id="status">尚未啟動</span></span></div>
+ <div class="stats"><div class="stat"><small>有效關節點</small><strong id="count">0 / 17</strong></div><div class="stat"><small>平均信心值</small><strong id="average">--</strong></div><div class="stat"><small>辨識狀態</small><strong id="detect" style="font-size:15px">等待中</strong></div></div>
+</section>
+<aside class="right">
+ <section class="card"><div class="cardhead"><b>17 個關節點資料</b><span class="small">COCO KEYPOINTS</span></div>
+ <div class="legend"><span class="key">信心值 ≥ 0.5</span><span class="key low">信心值 ＜ 0.5</span></div>
+ <div class="tablewrap"><table><thead><tr><th>編號</th><th>名稱</th><th>信心值</th><th>狀態</th></tr></thead><tbody id="rows"></tbody></table></div>
+ <div class="note">信心值以 0–1 顯示，越接近 1 代表模型越確定該關節點的位置。遮擋或超出畫面時，信心值可能降低。</div></section>
+ <section class="card"><div class="cardhead"><b>操作方式</b><span class="small">QUICK GUIDE</span></div><div class="guide">01　點擊「啟動相機」，允許瀏覽器使用相機。<br>02　站在鏡頭前，盡量讓頭部至腳踝完整入鏡。<br>03　畫面即時顯示關節點編號與骨架連線。<br>04　右側表格同步更新每個關節的名稱與信心值。</div></section>
+</aside>
+</main><footer>此 Demo 需網路連線載入 MediaPipe 模型；相機功能建議使用 HTTPS 或 localhost 開啟。</footer>
+<script type="module">
+import { PoseLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+const $=id=>document.getElementById(id), video=$("video"),canvas=$("canvas"),ctx=canvas.getContext("2d");
+const names=["鼻子","左眼","右眼","左耳","右耳","左肩","右肩","左手肘","右手肘","左手腕","右手腕","左髖","右髖","左膝","右膝","左腳踝","右腳踝"];
+const indices=[0,2,5,7,8,11,12,13,14,15,16,23,24,25,26,27,28];
+const bones=[[0,1],[0,2],[1,3],[2,4],[5,6],[5,7],[7,9],[6,8],[8,10],[5,11],[6,12],[11,12],[11,13],[13,15],[12,14],[14,16]];
+let model=null,stream=null,raf=0,lastTime=-1;
+function makeRows(){ $("rows").innerHTML=names.map((n,i)=>`<tr><td>${String(i+1).padStart(2,"0")}</td><td>${n}</td><td id="v${i}">--</td><td><span class="pill" id="s${i}">等待中</span></td></tr>`).join("");}
+makeRows();
+function status(t,on=false){$("status").textContent=t;$("dot").classList.toggle("on",on);}
+async function initModel(){
+ if(model)return;
+ status("正在載入模型…");
+ const vision=await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+ model=await PoseLandmarker.createFromOptions(vision,{baseOptions:{modelAssetPath:"https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",delegate:"CPU"},runningMode:"VIDEO",numPoses:1,minPoseDetectionConfidence:.5,minPosePresenceConfidence:.5,minTrackingConfidence:.5});
+}
+$("start").onclick=async()=>{
+ $("start").disabled=true;
+ try{
+  if(!navigator.mediaDevices?.getUserMedia)throw new Error("此環境無法使用相機，請改用 HTTPS 網址或 localhost。");
+  await initModel();
+  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user",width:{ideal:1280},height:{ideal:960}},audio:false});
+  video.srcObject=stream;await video.play();$("stage").classList.add("live");$("stop").disabled=false;status("相機運作中",true);resize();window.addEventListener("resize",resize);loop();
+ }catch(e){console.error(e);status(e.name==="NotAllowedError"?"相機權限遭拒，請允許相機存取":e.message);$("start").disabled=false;}
+};
+$("stop").onclick=stop;
+function stop(){cancelAnimationFrame(raf);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;ctx.clearRect(0,0,canvas.width,canvas.height);$("stage").classList.remove("live");$("start").disabled=false;$("stop").disabled=true;status("已停止");$("count").textContent="0 / 17";$("average").textContent="--";$("detect").textContent="等待中";makeRows();window.removeEventListener("resize",resize);}
+function resize(){const r=video.getBoundingClientRect();canvas.width=Math.round(r.width*devicePixelRatio);canvas.height=Math.round(r.height*devicePixelRatio);}
+function loop(){if(video.readyState>=2&&video.currentTime!==lastTime){lastTime=video.currentTime;const result=model.detectForVideo(video,performance.now());draw(result.landmarks?.[0]);}raf=requestAnimationFrame(loop);}
+function draw(pose){
+ ctx.clearRect(0,0,canvas.width,canvas.height);
+ if(!pose){$("count").textContent="0 / 17";$("average").textContent="--";$("detect").textContent="未偵測到";names.forEach((_,i)=>{$("v"+i).textContent="--";$("s"+i).textContent="未偵測";$("s"+i).className="pill low";});return;}
+ const pts=indices.map(k=>{const p=pose[k];return{x:p.x*canvas.width,y:p.y*canvas.height,score:Math.max(0,Math.min(1,p.visibility??p.presence??0))};});
+ bones.forEach(([a,b])=>{const p=pts[a],q=pts[b];if(p.score>=.5&&q.score>=.5){ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);ctx.strokeStyle="#f3a9c8";ctx.lineWidth=Math.max(2,canvas.width/420);ctx.stroke();}});
+ pts.forEach((p,i)=>{const good=p.score>=.5;ctx.beginPath();ctx.arc(p.x,p.y,Math.max(4,canvas.width/150),0,Math.PI*2);ctx.fillStyle=good?"#d96d9b":"#aab0b8";ctx.fill();ctx.lineWidth=2;ctx.strokeStyle="white";ctx.stroke();ctx.font=`bold ${Math.max(11,canvas.width/75)}px sans-serif`;ctx.fillStyle="white";ctx.shadowColor="#34202b";ctx.shadowBlur=4;ctx.fillText(String(i+1),p.x+8,p.y-8);ctx.shadowBlur=0;
+  $("v"+i).textContent=p.score.toFixed(3);$("s"+i).textContent=good?"可辨識":"信心偏低";$("s"+i).className=good?"pill":"pill low";});
+ const valid=pts.filter(p=>p.score>=.5).length,avg=pts.reduce((a,p)=>a+p.score,0)/17;
+ $("count").textContent=`${valid} / 17`;$("average").textContent=avg.toFixed(3);$("detect").textContent="辨識中";
+}
+</script>
+</body>
+</html>
